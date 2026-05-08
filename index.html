@@ -254,9 +254,50 @@
   .sidebar::-webkit-scrollbar { width: 4px; }
   .sidebar::-webkit-scrollbar-track { background: transparent; }
   .sidebar::-webkit-scrollbar-thumb { background: #2a2a3a; border-radius: 4px; }
+
+  /* Error overlay */
+  #error-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: #0f0f13ee;
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    padding: 32px;
+  }
+  #error-overlay.visible { display: flex; }
+  #error-overlay h2 { color: #ff6b6b; font-size: 16px; }
+  #error-overlay pre {
+    color: #ffaaaa;
+    font-size: 12px;
+    background: #1a0a0a;
+    border: 1px solid #5a2020;
+    border-radius: 8px;
+    padding: 16px;
+    max-width: 700px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  #error-overlay button {
+    background: #6c63ff;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 20px;
+    cursor: pointer;
+  }
 </style>
 </head>
 <body>
+
+<div id="error-overlay">
+  <h2>JavaScript Error</h2>
+  <pre id="error-msg"></pre>
+  <button onclick="document.getElementById('error-overlay').classList.remove('visible')">Dismiss</button>
+</div>
 
 <header>
   <h1>3D Nameplate Generator</h1>
@@ -291,8 +332,8 @@
           <option value="optimer_bold">Optimer Bold</option>
           <option value="gentilis_regular">Gentilis</option>
           <option value="gentilis_bold">Gentilis Bold</option>
-          <option value="droid/droid_sans_regular">Droid Sans</option>
-          <option value="droid/droid_serif_regular">Droid Serif</option>
+          <option value="droid_sans">Droid Sans</option>
+          <option value="droid_serif">Droid Serif</option>
         </select>
       </div>
     </div>
@@ -383,34 +424,44 @@
 }
 </script>
 
+<script>
+// Surface any unhandled JS errors visibly so nothing fails silently
+function showError(msg) {
+  const el = document.getElementById('error-msg');
+  const ov = document.getElementById('error-overlay');
+  if (el && ov) { el.textContent = msg; ov.classList.add('visible'); }
+}
+window.addEventListener('error', e => showError(e.message + '\n' + (e.filename || '') + ':' + e.lineno));
+window.addEventListener('unhandledrejection', e => showError(String(e.reason?.stack || e.reason)));
+</script>
+
 <script type="module">
-import * as THREE from 'three';
+import * as THREE          from 'three';
 import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
 import { STLExporter }     from 'three/addons/exporters/STLExporter.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FontLoader }      from 'three/addons/loaders/FontLoader.js';
 import { TextGeometry }    from 'three/addons/geometries/TextGeometry.js';
 
-// ─── Font map: Three.js bundled JSON fonts (served from same CDN, always works)
-const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.167.1/examples/fonts/';
+// ─── Font URLs ─────────────────────────────────────────────────────────────
+// Default font loads from local file served by the HTTP server — no CDN risk.
+// Others load from jsDelivr on demand and are cached after first use.
+const CDN = 'https://cdn.jsdelivr.net/npm/three@0.167.1/examples/fonts/';
 const FONT_URLS = {
-  'helvetiker_regular':          THREE_CDN + 'helvetiker_regular.typeface.json',
-  'helvetiker_bold':             THREE_CDN + 'helvetiker_bold.typeface.json',
-  'optimer_regular':             THREE_CDN + 'optimer_regular.typeface.json',
-  'optimer_bold':                THREE_CDN + 'optimer_bold.typeface.json',
-  'gentilis_regular':            THREE_CDN + 'gentilis_regular.typeface.json',
-  'gentilis_bold':               THREE_CDN + 'gentilis_bold.typeface.json',
-  'droid/droid_sans_regular':    THREE_CDN + 'droid/droid_sans_regular.typeface.json',
-  'droid/droid_serif_regular':   THREE_CDN + 'droid/droid_serif_regular.typeface.json',
+  helvetiker_regular:        'helvetiker.json',          // local copy, loads instantly
+  helvetiker_bold:           CDN + 'helvetiker_bold.typeface.json',
+  optimer_regular:           CDN + 'optimer_regular.typeface.json',
+  optimer_bold:              CDN + 'optimer_bold.typeface.json',
+  gentilis_regular:          CDN + 'gentilis_regular.typeface.json',
+  gentilis_bold:             CDN + 'gentilis_bold.typeface.json',
+  droid_sans:                CDN + 'droid/droid_sans_regular.typeface.json',
+  droid_serif:               CDN + 'droid/droid_serif_regular.typeface.json',
 };
 
-// ─── Emoji strip ───────────────────────────────────────────────────────────
-const EMOJI_LIST = [
-  '★','♥','✦','◆','●','▲','✿','❋',
-  '©','®','™','∞','✓','✗','⚡','☀',
-];
+// ─── Symbol strip (ASCII-safe chars the Three.js fonts actually contain) ──
+const SYMBOL_LIST = ['★','♥','✦','◆','●','▲','✿','❋','©','®','™','∞','✓','✗','⚡','☀'];
 
-// ─── Three.js scene setup ──────────────────────────────────────────────────
+// ─── Renderer ──────────────────────────────────────────────────────────────
 const canvas = document.getElementById('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -418,13 +469,15 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
+// ─── Scene ─────────────────────────────────────────────────────────────────
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x141420);
 
-const gridHelper = new THREE.GridHelper(200, 40, 0x222233, 0x1a1a28);
-gridHelper.position.y = -30;
-scene.add(gridHelper);
+const grid = new THREE.GridHelper(200, 40, 0x222233, 0x1a1a28);
+grid.position.y = -30;
+scene.add(grid);
 
+// ─── Camera & controls ─────────────────────────────────────────────────────
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
 camera.position.set(0, 30, 120);
 
@@ -434,120 +487,137 @@ controls.dampingFactor = 0.07;
 controls.minDistance = 10;
 controls.maxDistance = 600;
 
-// Lights
+// ─── Lights ────────────────────────────────────────────────────────────────
 scene.add(new THREE.AmbientLight(0xffffff, 0.5));
 
-const key = new THREE.DirectionalLight(0xffffff, 1.8);
-key.position.set(60, 120, 80);
-key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
-Object.assign(key.shadow.camera, { near: 1, far: 500, left: -150, right: 150, top: 150, bottom: -150 });
-scene.add(key);
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+keyLight.position.set(60, 120, 80);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.width  = 2048;
+keyLight.shadow.mapSize.height = 2048;
+keyLight.shadow.camera.near   = 1;
+keyLight.shadow.camera.far    = 500;
+keyLight.shadow.camera.left   = -150;
+keyLight.shadow.camera.right  =  150;
+keyLight.shadow.camera.top    =  150;
+keyLight.shadow.camera.bottom = -150;
+keyLight.shadow.camera.updateProjectionMatrix();
+scene.add(keyLight);
 
-const fill = new THREE.DirectionalLight(0x8899ff, 0.5);
-fill.position.set(-60, 40, -60);
-scene.add(fill);
+const fillLight = new THREE.DirectionalLight(0x8899ff, 0.5);
+fillLight.position.set(-60, 40, -60);
+scene.add(fillLight);
 
-scene.add(Object.assign(new THREE.DirectionalLight(0xffffff, 0.3), { position: new THREE.Vector3(0, -30, -80) }));
+const rimLight = new THREE.DirectionalLight(0xffffff, 0.3);
+rimLight.position.set(0, -30, -80);
+scene.add(rimLight);
 
 // ─── Resize ────────────────────────────────────────────────────────────────
-function resize() {
-  const { clientWidth: w, clientHeight: h } = canvas.parentElement;
+function onResize() {
+  const w = canvas.parentElement.clientWidth;
+  const h = canvas.parentElement.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-new ResizeObserver(resize).observe(canvas.parentElement);
-resize();
+new ResizeObserver(onResize).observe(canvas.parentElement);
+onResize();
 
-(function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); })();
+// ─── Render loop ───────────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
 
-// ─── State ─────────────────────────────────────────────────────────────────
+// ─── App state ─────────────────────────────────────────────────────────────
 const state = {
-  text: 'Your Name',
-  font: 'helvetiker_regular',
-  style: 'raised',
+  text:         'Your Name',
+  font:         'helvetiker_regular',
+  style:        'raised',
   letterHeight: 4,
-  baseDepth: 4,
-  padding: 8,
-  fontSize: 20,
-  baseColor: '#2244aa',
-  letterColor: '#f5f0e8',
+  baseDepth:    4,
+  padding:      8,
+  fontSize:     20,
+  baseColor:    '#2244aa',
+  letterColor:  '#f5f0e8',
 };
 
 const fontCache = new Map();
 const fontLoader = new FontLoader();
 let currentGroup = null;
-let rebuildTimer = null;
+let rebuildTimer  = null;
 
 // ─── Font loader ───────────────────────────────────────────────────────────
 function loadFont(key) {
   if (fontCache.has(key)) return Promise.resolve(fontCache.get(key));
   return new Promise((resolve, reject) => {
-    fontLoader.load(FONT_URLS[key], font => { fontCache.set(key, font); resolve(font); }, undefined, reject);
+    fontLoader.load(
+      FONT_URLS[key],
+      font => { fontCache.set(key, font); resolve(font); },
+      undefined,
+      err  => reject(new Error(`FontLoader failed for "${key}": ${err?.message || err}`))
+    );
   });
 }
 
-// ─── Shared: build TextGeometry and return it + measured dimensions ─────────
-function makeTextGeo(font, text, s, extraDepth = 0, bevel = true) {
+// ─── Build TextGeometry + measure bounding box ─────────────────────────────
+function makeTextGeo(font, text, fontSize, depth, bevel) {
   const geo = new TextGeometry(text || 'A', {
     font,
-    size:           s.fontSize,
-    depth:          s.letterHeight + extraDepth,
+    size:           fontSize,
+    depth,
     curveSegments:  10,
     bevelEnabled:   bevel,
-    bevelThickness: bevel ? 0.5 : 0,
+    bevelThickness: bevel ? 0.5  : 0,
     bevelSize:      bevel ? 0.35 : 0,
-    bevelSegments:  bevel ? 4 : 0,
+    bevelSegments:  bevel ? 4    : 0,
   });
   geo.computeBoundingBox();
-  const bb = geo.boundingBox;
-  const w = bb.max.x - bb.min.x;
-  const h = bb.max.y - bb.min.y;
-  const cx = bb.min.x + w / 2;
-  const cy = bb.min.y + h / 2;
-  return { geo, textW: w, textH: h, cx, cy };
+  const { min, max } = geo.boundingBox;
+  return {
+    geo,
+    w:  max.x - min.x,
+    h:  max.y - min.y,
+    cx: (min.x + max.x) / 2,
+    cy: (min.y + max.y) / 2,
+  };
 }
 
-// ─── Style: Raised ─────────────────────────────────────────────────────────
+function mat(color, roughness = 0.4, metalness = 0.2) {
+  return new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness, metalness });
+}
+
+// ─── Style builders ────────────────────────────────────────────────────────
 function buildRaised(font, s) {
-  const { geo, textW, textH, cx, cy } = makeTextGeo(font, s.text, s);
-  const pad = s.padding;
-  const baseW = textW + pad * 2;
-  const baseH = textH + pad * 2;
+  const { geo, w, h, cx, cy } = makeTextGeo(font, s.text, s.fontSize, s.letterHeight, true);
+  const baseW = w + s.padding * 2;
+  const baseH = h + s.padding * 2;
   const baseD = s.baseDepth;
 
-  // Center text XY, rest on top face of base (z = baseD/2)
-  geo.translate(-cx, -cy, baseD / 2);
+  geo.translate(-cx, -cy, baseD / 2);  // center XY, sit on top face of base
 
   const group = new THREE.Group();
 
-  const baseMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(baseW, baseH, baseD),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseColor), roughness: 0.4, metalness: 0.2 })
-  );
-  baseMesh.castShadow = baseMesh.receiveShadow = true;
-  group.add(baseMesh);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(baseW, baseH, baseD), mat(s.baseColor, 0.4, 0.2));
+  base.castShadow = base.receiveShadow = true;
+  group.add(base);
 
-  const letterMesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.letterColor), roughness: 0.25, metalness: 0.15 })
-  );
-  letterMesh.castShadow = true;
-  group.add(letterMesh);
+  const letters = new THREE.Mesh(geo, mat(s.letterColor, 0.25, 0.15));
+  letters.castShadow = true;
+  group.add(letters);
 
   return { group, baseW, baseH };
 }
 
-// ─── Style: Desk Sign ──────────────────────────────────────────────────────
 function buildDesk(font, s) {
   const { group, baseW, baseH } = buildRaised(font, s);
 
   const footH = s.baseDepth * 2;
-  const footD = s.baseDepth * 3;
-  const foot = new THREE.Mesh(
-    new THREE.BoxGeometry(baseW * 0.75, footH, footD),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseColor), roughness: 0.5, metalness: 0.2 })
+  const foot  = new THREE.Mesh(
+    new THREE.BoxGeometry(baseW * 0.75, footH, s.baseDepth * 3),
+    mat(s.baseColor, 0.5, 0.2)
   );
   foot.position.y = -baseH / 2 - footH / 2 + s.baseDepth * 0.3;
   foot.castShadow = foot.receiveShadow = true;
@@ -557,68 +627,61 @@ function buildDesk(font, s) {
   return group;
 }
 
-// ─── Style: Engraved ───────────────────────────────────────────────────────
 function buildEngraved(font, s) {
   const engraveDepth = Math.min(s.letterHeight, s.baseDepth * 0.65);
-  const { geo, textW, textH, cx, cy } = makeTextGeo(font, s.text, { ...s, letterHeight: engraveDepth }, 0, false);
-  const pad = s.padding;
-  const baseW = textW + pad * 2;
-  const baseH = textH + pad * 2;
+  const { geo, w, h, cx, cy } = makeTextGeo(font, s.text, s.fontSize, engraveDepth, false);
+  const baseW = w + s.padding * 2;
+  const baseH = h + s.padding * 2;
   const baseD = s.baseDepth;
 
-  // Position text so it starts at the surface and sinks inward
   geo.translate(-cx, -cy, baseD / 2 - engraveDepth);
 
   const group = new THREE.Group();
 
-  const baseMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(baseW, baseH, baseD),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseColor), roughness: 0.35, metalness: 0.25 })
-  );
-  baseMesh.castShadow = baseMesh.receiveShadow = true;
-  group.add(baseMesh);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(baseW, baseH, baseD), mat(s.baseColor, 0.35, 0.25));
+  base.castShadow = base.receiveShadow = true;
+  group.add(base);
 
-  const cavityColor = new THREE.Color(s.baseColor).multiplyScalar(0.38);
-  const cavityMesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ color: cavityColor, roughness: 0.7, metalness: 0.05 })
-  );
-  group.add(cavityMesh);
+  const cavityColor = new THREE.Color(s.baseColor).multiplyScalar(0.38).getHexString();
+  const cavity = new THREE.Mesh(geo, mat('#' + cavityColor, 0.7, 0.05));
+  group.add(cavity);
 
   return group;
 }
 
-// ─── Rebuild scene ─────────────────────────────────────────────────────────
+// ─── Rebuild ───────────────────────────────────────────────────────────────
 async function rebuild() {
   rebuildTimer = null;
-  setStatus('Rendering…');
+  setStatus('Loading font…');
   document.getElementById('download-btn').disabled = true;
 
   let font;
   try {
     font = await loadFont(state.font);
   } catch (e) {
-    setStatus('Font load failed — check console');
+    setStatus('Font failed: ' + e.message);
     console.error(e);
     return;
   }
 
-  let group;
+  setStatus('Building geometry…');
+  let result;
   try {
-    if (state.style === 'raised')   ({ group } = buildRaised(font, state));
-    if (state.style === 'desk')     group = buildDesk(font, state);
-    if (state.style === 'engraved') group = buildEngraved(font, state);
+    if (state.style === 'raised')   result = buildRaised(font, state);
+    if (state.style === 'desk')     result = { group: buildDesk(font, state) };
+    if (state.style === 'engraved') result = { group: buildEngraved(font, state) };
   } catch (e) {
-    setStatus('Geometry error — check console');
+    setStatus('Geometry error: ' + e.message);
     console.error(e);
     return;
   }
 
-  if (currentGroup) { scene.remove(currentGroup); }
+  const group = result.group;
+  if (currentGroup) scene.remove(currentGroup);
   currentGroup = group;
   scene.add(group);
 
-  // Fit camera
+  // Frame camera on the new object
   const box  = new THREE.Box3().setFromObject(group);
   const size = box.getSize(new THREE.Vector3()).length();
   const ctr  = box.getCenter(new THREE.Vector3());
@@ -626,16 +689,16 @@ async function rebuild() {
   camera.position.copy(ctr).add(new THREE.Vector3(0, size * 0.25, size * 1.5));
   controls.update();
 
-  setStatus('Ready');
+  setStatus('Ready — drag to rotate, scroll to zoom');
   document.getElementById('download-btn').disabled = false;
 }
 
 function scheduleRebuild() {
   if (rebuildTimer) clearTimeout(rebuildTimer);
-  rebuildTimer = setTimeout(rebuild, 150);
+  rebuildTimer = setTimeout(rebuild, 160);
 }
 
-// ─── STL Export ────────────────────────────────────────────────────────────
+// ─── STL export ────────────────────────────────────────────────────────────
 document.getElementById('download-btn').addEventListener('click', () => {
   if (!currentGroup) return;
   const geos = [];
@@ -647,32 +710,31 @@ document.getElementById('download-btn').addEventListener('click', () => {
     geos.push(g);
   });
   const merged = mergeGeometries(geos, true);
-  const stl = new STLExporter().parse(new THREE.Mesh(merged), { binary: true });
-  const a = Object.assign(document.createElement('a'), {
-    href: URL.createObjectURL(new Blob([stl], { type: 'application/octet-stream' })),
-    download: `nameplate-${(state.text || 'export').replace(/\s+/g, '-').toLowerCase()}.stl`,
-  });
-  a.click();
+  const stl    = new STLExporter().parse(new THREE.Mesh(merged), { binary: true });
+  const link   = document.createElement('a');
+  link.href     = URL.createObjectURL(new Blob([stl], { type: 'application/octet-stream' }));
+  link.download = `nameplate-${(state.text || 'export').replace(/\s+/g, '-').toLowerCase()}.stl`;
+  link.click();
 });
 
-// ─── UI wiring ─────────────────────────────────────────────────────────────
+// ─── UI helpers ────────────────────────────────────────────────────────────
 function setStatus(msg) { document.getElementById('status-msg').textContent = msg; }
 
-function bindSlider(id, key) {
+function bindSlider(id, stateKey) {
   const el  = document.getElementById(id);
   const val = document.getElementById('val-' + id);
   val.textContent = el.value + 'mm';
   el.addEventListener('input', () => {
-    state[key] = parseFloat(el.value);
-    val.textContent = el.value + 'mm';
+    state[stateKey] = parseFloat(el.value);
+    val.textContent  = el.value + 'mm';
     scheduleRebuild();
   });
 }
 
-document.getElementById('nameInput').addEventListener('input', e => { state.text = e.target.value; scheduleRebuild(); });
-document.getElementById('fontSelect').addEventListener('change', e => { state.font = e.target.value; scheduleRebuild(); });
-document.getElementById('baseColor').addEventListener('input',   e => { state.baseColor   = e.target.value; scheduleRebuild(); });
-document.getElementById('letterColor').addEventListener('input', e => { state.letterColor = e.target.value; scheduleRebuild(); });
+document.getElementById('nameInput')  .addEventListener('input',  e => { state.text        = e.target.value; scheduleRebuild(); });
+document.getElementById('fontSelect') .addEventListener('change', e => { state.font        = e.target.value; scheduleRebuild(); });
+document.getElementById('baseColor')  .addEventListener('input',  e => { state.baseColor   = e.target.value; scheduleRebuild(); });
+document.getElementById('letterColor').addEventListener('input',  e => { state.letterColor = e.target.value; scheduleRebuild(); });
 
 document.querySelectorAll('.style-btn').forEach(btn => btn.addEventListener('click', () => {
   document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
@@ -686,22 +748,21 @@ bindSlider('baseDepth',    'baseDepth');
 bindSlider('padding',      'padding');
 bindSlider('fontSize',     'fontSize');
 
-// ─── Emoji strip ───────────────────────────────────────────────────────────
+// ─── Symbol insert strip ───────────────────────────────────────────────────
 const emojiGrid = document.getElementById('emojiGrid');
-for (const em of EMOJI_LIST) {
+for (const sym of SYMBOL_LIST) {
   const btn = document.createElement('button');
-  btn.className = 'emoji-btn';
-  btn.textContent = em;
-  btn.title = 'Insert ' + em;
+  btn.className   = 'emoji-btn';
+  btn.textContent = sym;
+  btn.title       = 'Insert ' + sym;
   btn.addEventListener('click', () => {
     const inp = document.getElementById('nameInput');
-    if (inp.value.length < 24) { inp.value += em; state.text = inp.value; scheduleRebuild(); }
+    if (inp.value.length < 24) { inp.value += sym; state.text = inp.value; scheduleRebuild(); }
   });
   emojiGrid.appendChild(btn);
 }
 
 // ─── Boot ──────────────────────────────────────────────────────────────────
-setStatus('Loading font…');
 rebuild();
 </script>
 </body>
