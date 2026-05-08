@@ -326,6 +326,7 @@
       <div class="control-row">
         <label>Typeface</label>
         <select id="fontSelect">
+          <option value="special_elite">Special Elite (typewriter)</option>
           <option value="helvetiker_regular">Helvetiker</option>
           <option value="helvetiker_bold">Helvetiker Bold</option>
           <option value="optimer_regular">Optimer</option>
@@ -334,6 +335,10 @@
           <option value="gentilis_bold">Gentilis Bold</option>
           <option value="droid_sans">Droid Sans</option>
           <option value="droid_serif">Droid Serif</option>
+          <optgroup label="── Typewriter ──">
+            <option value="courier_prime">Courier Prime</option>
+            <option value="vt323">VT323 (Pixel)</option>
+          </optgroup>
         </select>
       </div>
     </div>
@@ -349,6 +354,9 @@
         </button>
         <button class="style-btn" data-style="engraved">
           <span class="icon">🔲</span>Engraved
+        </button>
+        <button class="style-btn" data-style="triangle" style="grid-column:1/-1">
+          <span class="icon">🔺</span>Triangle Stand (free-standing)
         </button>
       </div>
     </div>
@@ -444,18 +452,21 @@ import { FontLoader }      from 'three/addons/loaders/FontLoader.js';
 import { TextGeometry }    from 'three/addons/geometries/TextGeometry.js';
 
 // ─── Font URLs ─────────────────────────────────────────────────────────────
-// Default font loads from local file served by the HTTP server — no CDN risk.
-// Others load from jsDelivr on demand and are cached after first use.
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.167.1/examples/fonts/';
 const FONT_URLS = {
-  helvetiker_regular:        'helvetiker.json',          // local copy, loads instantly
-  helvetiker_bold:           CDN + 'helvetiker_bold.typeface.json',
-  optimer_regular:           CDN + 'optimer_regular.typeface.json',
-  optimer_bold:              CDN + 'optimer_bold.typeface.json',
-  gentilis_regular:          CDN + 'gentilis_regular.typeface.json',
-  gentilis_bold:             CDN + 'gentilis_bold.typeface.json',
-  droid_sans:                CDN + 'droid/droid_sans_regular.typeface.json',
-  droid_serif:               CDN + 'droid/droid_serif_regular.typeface.json',
+  // Built-in Three.js fonts (CDN)
+  helvetiker_regular: CDN + 'helvetiker_regular.typeface.json',
+  helvetiker_bold:    CDN + 'helvetiker_bold.typeface.json',
+  optimer_regular:    CDN + 'optimer_regular.typeface.json',
+  optimer_bold:       CDN + 'optimer_bold.typeface.json',
+  gentilis_regular:   CDN + 'gentilis_regular.typeface.json',
+  gentilis_bold:      CDN + 'gentilis_bold.typeface.json',
+  droid_sans:         CDN + 'droid/droid_sans_regular.typeface.json',
+  droid_serif:        CDN + 'droid/droid_serif_regular.typeface.json',
+  // Typewriter fonts (local, converted from TTF)
+  special_elite:  'special-elite.json',
+  courier_prime:  'courier-prime.json',
+  vt323:          'vt323.json',
 };
 
 // ─── Symbol strip (ASCII-safe chars the Three.js fonts actually contain) ──
@@ -534,7 +545,7 @@ animate();
 // ─── App state ─────────────────────────────────────────────────────────────
 const state = {
   text:         'Your Name',
-  font:         'helvetiker_regular',
+  font:         'special_elite',
   style:        'raised',
   letterHeight: 4,
   baseDepth:    4,
@@ -649,6 +660,68 @@ function buildEngraved(font, s) {
   return group;
 }
 
+// ─── Style: Triangle Tent Stand ────────────────────────────────────────────
+// Isosceles triangular prism — stands free on desk, text on the front face.
+function buildTriangle(font, s) {
+  const { geo: textGeo, w: textW, h: textH, cx, cy } = makeTextGeo(font, s.text, s.fontSize, s.letterHeight, true);
+
+  const pad    = s.padding;
+  const faceW  = textW + pad * 2;               // nameplate width (X)
+  const faceH  = textH + pad * 2;               // front-face height (Y)
+  const halfD  = Math.max(faceH * 0.5, s.baseDepth * 3); // half-depth of base
+  const halfW  = faceW / 2;
+
+  // ── Triangular prism body ──────────────────────────────────────────────
+  // Cross-section (isosceles triangle in YZ plane):
+  //   front-bottom (Y=0,  Z=+halfD)
+  //   back-bottom  (Y=0,  Z=-halfD)
+  //   apex         (Y=faceH, Z=0)
+  const verts = new Float32Array([
+    -halfW, 0,     +halfD,  // 0 left-front-bottom
+    -halfW, 0,     -halfD,  // 1 left-back-bottom
+    -halfW, faceH,  0,      // 2 left-apex
+     halfW, 0,     +halfD,  // 3 right-front-bottom
+     halfW, 0,     -halfD,  // 4 right-back-bottom
+     halfW, faceH,  0,      // 5 right-apex
+  ]);
+  const idx = new Uint16Array([
+    0, 2, 1,        // left cap
+    3, 4, 5,        // right cap
+    0, 1, 4,  0, 4, 3,  // bottom
+    0, 3, 5,  0, 5, 2,  // front face (TEXT goes here)
+    1, 2, 5,  1, 5, 4,  // back face
+  ]);
+  const prismGeo = new THREE.BufferGeometry();
+  prismGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  prismGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+  prismGeo.computeVertexNormals();
+
+  const group   = new THREE.Group();
+  const baseMat = mat(s.baseColor, 0.4, 0.2);
+  const prism   = new THREE.Mesh(prismGeo, baseMat);
+  prism.castShadow = prism.receiveShadow = true;
+  group.add(prism);
+
+  // ── Place text on the front face ──────────────────────────────────────
+  // Front face normal direction (outward, in YZ): (0, halfD, faceH) / L
+  // We need to rotate text normal from +Z to this direction.
+  // rotateX(theta) maps (0,0,1) → (0, -sin θ, cos θ) = (0, halfD/L, faceH/L)
+  // → θ = atan2(-halfD, faceH)
+  const thetaX    = Math.atan2(-halfD, faceH);
+  const faceCtrY  = faceH  / 2;   // midpoint between bottom-front and apex (Y)
+  const faceCtrZ  = halfD  / 2;   // midpoint between bottom-front and apex (Z)
+
+  textGeo.translate(-cx, -cy, 0);   // center XY at origin
+  textGeo.rotateX(thetaX);          // tilt to match face angle
+  textGeo.translate(0, faceCtrY, faceCtrZ);  // move to face center
+
+  const letters = new THREE.Mesh(textGeo, mat(s.letterColor, 0.25, 0.15));
+  letters.castShadow = true;
+  group.add(letters);
+
+  return group;
+}
+
 // ─── Rebuild ───────────────────────────────────────────────────────────────
 async function rebuild() {
   rebuildTimer = null;
@@ -670,6 +743,7 @@ async function rebuild() {
     if (state.style === 'raised')   result = buildRaised(font, state);
     if (state.style === 'desk')     result = { group: buildDesk(font, state) };
     if (state.style === 'engraved') result = { group: buildEngraved(font, state) };
+    if (state.style === 'triangle') result = { group: buildTriangle(font, state) };
   } catch (e) {
     setStatus('Geometry error: ' + e.message);
     console.error(e);
@@ -701,17 +775,39 @@ function scheduleRebuild() {
 // ─── STL export ────────────────────────────────────────────────────────────
 document.getElementById('download-btn').addEventListener('click', () => {
   if (!currentGroup) return;
+
   const geos = [];
   currentGroup.traverse(child => {
     if (!child.isMesh) return;
     const g = child.geometry.clone();
     child.updateWorldMatrix(true, false);
     g.applyMatrix4(child.matrixWorld);
+    // Strip UV — not needed for STL and causes mergeGeometries to fail when
+    // some geometries (e.g. custom BufferGeometry) don't have UV attributes.
+    g.deleteAttribute('uv');
+    g.deleteAttribute('uv2');
+    // Ensure index is present (BufferGeometry with custom index needs this)
+    if (!g.index) g.computeVertexNormals();
     geos.push(g);
   });
-  const merged = mergeGeometries(geos, true);
-  const stl    = new STLExporter().parse(new THREE.Mesh(merged), { binary: true });
-  const link   = document.createElement('a');
+
+  if (geos.length === 0) { alert('Nothing to export.'); return; }
+
+  let exportMesh;
+  try {
+    const merged = mergeGeometries(geos, false);
+    if (!merged) throw new Error('mergeGeometries returned null');
+    merged.computeVertexNormals();
+    exportMesh = new THREE.Mesh(merged);
+  } catch (e) {
+    // Fallback: export just the first geometry
+    console.warn('STL merge failed, exporting first mesh:', e);
+    geos[0].computeVertexNormals();
+    exportMesh = new THREE.Mesh(geos[0]);
+  }
+
+  const stl  = new STLExporter().parse(exportMesh, { binary: true });
+  const link = document.createElement('a');
   link.href     = URL.createObjectURL(new Blob([stl], { type: 'application/octet-stream' }));
   link.download = `nameplate-${(state.text || 'export').replace(/\s+/g, '-').toLowerCase()}.stl`;
   link.click();
