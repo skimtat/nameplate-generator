@@ -172,27 +172,6 @@
     padding: 2px;
   }
 
-  .emoji-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .emoji-btn {
-    font-size: 20px;
-    background: #0f0f13;
-    border: 1px solid #2a2a3a;
-    border-radius: 6px;
-    width: 36px;
-    height: 36px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: border-color 0.15s;
-  }
-
-  .emoji-btn:hover { border-color: #6c63ff88; }
 
   /* ── Viewport ── */
   .viewport {
@@ -313,12 +292,6 @@
         <label>Name or text</label>
         <input type="text" id="nameInput" value="Your Name" maxlength="24" placeholder="Enter text…">
       </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Emoji / Icons</div>
-      <label style="margin-bottom:8px">Click to append to text</label>
-      <div class="emoji-grid" id="emojiGrid"></div>
     </div>
 
     <div class="section">
@@ -470,8 +443,6 @@ const FONT_URLS = {
 };
 
 // ─── Symbol strip (ASCII-safe chars the Three.js fonts actually contain) ──
-const SYMBOL_LIST = ['★','♥','✦','◆','●','▲','✿','❋','©','®','™','∞','✓','✗','⚡','☀'];
-
 // ─── Renderer ──────────────────────────────────────────────────────────────
 const canvas = document.getElementById('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -843,20 +814,6 @@ bindSlider('letterHeight', 'letterHeight');
 bindSlider('baseDepth',    'baseDepth');
 bindSlider('padding',      'padding');
 bindSlider('fontSize',     'fontSize');
-
-// ─── Symbol insert strip ───────────────────────────────────────────────────
-const emojiGrid = document.getElementById('emojiGrid');
-for (const sym of SYMBOL_LIST) {
-  const btn = document.createElement('button');
-  btn.className   = 'emoji-btn';
-  btn.textContent = sym;
-  btn.title       = 'Insert ' + sym;
-  btn.addEventListener('click', () => {
-    const inp = document.getElementById('nameInput');
-    if (inp.value.length < 24) { inp.value += sym; state.text = inp.value; scheduleRebuild(); }
-  });
-  emojiGrid.appendChild(btn);
-}
 
 // ─── Boot ──────────────────────────────────────────────────────────────────
 rebuild();
