@@ -285,12 +285,14 @@
       <div class="control-row">
         <label>Typeface</label>
         <select id="fontSelect">
-          <option value="Roboto">Roboto</option>
-          <option value="Pacifico">Pacifico</option>
-          <option value="Orbitron">Orbitron</option>
-          <option value="Playfair Display">Playfair Display</option>
-          <option value="Bebas Neue">Bebas Neue</option>
-          <option value="Noto Sans">Noto Sans</option>
+          <option value="helvetiker_regular">Helvetiker</option>
+          <option value="helvetiker_bold">Helvetiker Bold</option>
+          <option value="optimer_regular">Optimer</option>
+          <option value="optimer_bold">Optimer Bold</option>
+          <option value="gentilis_regular">Gentilis</option>
+          <option value="gentilis_bold">Gentilis Bold</option>
+          <option value="droid/droid_sans_regular">Droid Sans</option>
+          <option value="droid/droid_serif_regular">Droid Serif</option>
         </select>
       </div>
     </div>
@@ -383,50 +385,34 @@
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
+import { STLExporter }     from 'three/addons/exporters/STLExporter.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import { FontLoader }      from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry }    from 'three/addons/geometries/TextGeometry.js';
 
-// ─── opentype.js via CDN (no module build available, use global) ───────────
-await new Promise((resolve, reject) => {
-  const s = document.createElement('script');
-  s.src = 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js';
-  s.onload = resolve; s.onerror = reject;
-  document.head.appendChild(s);
-});
-const opentype = window.opentype;
-
-// ─── Font URLs (Google Fonts CDN — CORS-enabled) ──────────────────────────
+// ─── Font map: Three.js bundled JSON fonts (served from same CDN, always works)
+const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.167.1/examples/fonts/';
 const FONT_URLS = {
-  'Roboto':           'https://fonts.gstatic.com/s/roboto/v32/KFOmCnqEu92Fr1Mu4mxKKTU1Kg.woff2',
-  'Pacifico':         'https://fonts.gstatic.com/s/pacifico/v22/FwZY7-Qmy14u9lezJ-6H6MmBp0u-.woff2',
-  'Orbitron':         'https://fonts.gstatic.com/s/orbitron/v31/yMJMMIlzdpvBhQQL_SC3X9yhF25-T1nyGy6BoWgz.woff2',
-  'Playfair Display': 'https://fonts.gstatic.com/s/playfairdisplay/v37/nuFvD-vYSZviVYUb_rj3ij__anPXJzDwcbmjWBN2PKdFvXDXbtXK-F2qC0s.woff2',
-  'Bebas Neue':       'https://fonts.gstatic.com/s/bebasneue/v14/JTUSjIg69CK48gW7PXoo9WlhyyTh89Y.woff2',
-  'Noto Sans':        'https://fonts.gstatic.com/s/notosans/v36/o-0bIpQlx3QUlC5A4PNjXhFVadyBx2pqPIif.woff2',
+  'helvetiker_regular':          THREE_CDN + 'helvetiker_regular.typeface.json',
+  'helvetiker_bold':             THREE_CDN + 'helvetiker_bold.typeface.json',
+  'optimer_regular':             THREE_CDN + 'optimer_regular.typeface.json',
+  'optimer_bold':                THREE_CDN + 'optimer_bold.typeface.json',
+  'gentilis_regular':            THREE_CDN + 'gentilis_regular.typeface.json',
+  'gentilis_bold':               THREE_CDN + 'gentilis_bold.typeface.json',
+  'droid/droid_sans_regular':    THREE_CDN + 'droid/droid_sans_regular.typeface.json',
+  'droid/droid_serif_regular':   THREE_CDN + 'droid/droid_serif_regular.typeface.json',
 };
 
-// opentype.js can't parse woff2 natively — we need TTF/OTF or woff1.
-// Use a small set of openly-licensed TTF files from jsDelivr instead.
-const FONT_TTF_URLS = {
-  'Roboto':           'https://cdn.jsdelivr.net/gh/google/fonts@main/apache/roboto/Roboto-Regular.ttf',
-  'Pacifico':         'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/pacifico/Pacifico-Regular.ttf',
-  'Orbitron':         'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/orbitron/Orbitron-Regular.ttf',
-  'Playfair Display': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/playfairdisplay/PlayfairDisplay-Regular.ttf',
-  'Bebas Neue':       'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/bebasneue/BebasNeue-Regular.ttf',
-  'Noto Sans':        'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosans/NotoSans-Regular.ttf',
-};
-
-// ─── Emoji list ────────────────────────────────────────────────────────────
+// ─── Emoji strip ───────────────────────────────────────────────────────────
 const EMOJI_LIST = [
-  '⭐','❤️','🔥','✨','🎯','🏆','💎','🌟',
-  '🎸','🚀','🦁','🐉','🌊','🌈','🎨','⚡',
+  '★','♥','✦','◆','●','▲','✿','❋',
+  '©','®','™','∞','✓','✗','⚡','☀',
 ];
 
-// ─── Three.js setup ────────────────────────────────────────────────────────
+// ─── Three.js scene setup ──────────────────────────────────────────────────
 const canvas = document.getElementById('canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -435,7 +421,6 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x141420);
 
-// subtle grid on the floor
 const gridHelper = new THREE.GridHelper(200, 40, 0x222233, 0x1a1a28);
 gridHelper.position.y = -30;
 scene.add(gridHelper);
@@ -446,36 +431,28 @@ camera.position.set(0, 30, 120);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
-controls.minDistance = 20;
-controls.maxDistance = 400;
-controls.target.set(0, 0, 0);
+controls.minDistance = 10;
+controls.maxDistance = 600;
 
 // Lights
-const ambient = new THREE.AmbientLight(0xffffff, 0.45);
-scene.add(ambient);
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
 
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(60, 120, 80);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
-key.shadow.camera.near = 1;
-key.shadow.camera.far = 500;
-key.shadow.camera.left = key.shadow.camera.bottom = -150;
-key.shadow.camera.right = key.shadow.camera.top = 150;
+Object.assign(key.shadow.camera, { near: 1, far: 500, left: -150, right: 150, top: 150, bottom: -150 });
 scene.add(key);
 
 const fill = new THREE.DirectionalLight(0x8899ff, 0.5);
 fill.position.set(-60, 40, -60);
 scene.add(fill);
 
-const rim = new THREE.DirectionalLight(0xffffff, 0.3);
-rim.position.set(0, -30, -80);
-scene.add(rim);
+scene.add(Object.assign(new THREE.DirectionalLight(0xffffff, 0.3), { position: new THREE.Vector3(0, -30, -80) }));
 
-// ─── Resize handler ────────────────────────────────────────────────────────
+// ─── Resize ────────────────────────────────────────────────────────────────
 function resize() {
-  const vp = canvas.parentElement;
-  const w = vp.clientWidth, h = vp.clientHeight;
+  const { clientWidth: w, clientHeight: h } = canvas.parentElement;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -483,19 +460,12 @@ function resize() {
 new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
 
-// ─── Render loop ───────────────────────────────────────────────────────────
-let animId;
-function animate() {
-  animId = requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
-}
-animate();
+(function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); })();
 
 // ─── State ─────────────────────────────────────────────────────────────────
 const state = {
   text: 'Your Name',
-  font: 'Roboto',
+  font: 'helvetiker_regular',
   style: 'raised',
   letterHeight: 4,
   baseDepth: 4,
@@ -506,236 +476,121 @@ const state = {
 };
 
 const fontCache = new Map();
+const fontLoader = new FontLoader();
 let currentGroup = null;
-let rebuildScheduled = false;
+let rebuildTimer = null;
 
 // ─── Font loader ───────────────────────────────────────────────────────────
-async function loadFont(name) {
-  if (fontCache.has(name)) return fontCache.get(name);
-  const url = FONT_TTF_URLS[name];
-  const buf = await fetch(url).then(r => r.arrayBuffer());
-  const font = opentype.parse(buf);
-  fontCache.set(name, font);
-  return font;
+function loadFont(key) {
+  if (fontCache.has(key)) return Promise.resolve(fontCache.get(key));
+  return new Promise((resolve, reject) => {
+    fontLoader.load(FONT_URLS[key], font => { fontCache.set(key, font); resolve(font); }, undefined, reject);
+  });
 }
 
-// ─── Text → Three.js shapes ────────────────────────────────────────────────
-// Returns { shapes, totalWidth, height } all in mm (scene units)
-function textToShapes(font, text, size) {
-  const scale = size / font.unitsPerEm;
-  const shapes = [];
-  let x = 0;
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const glyph = font.charToGlyph(ch);
-    if (!glyph) { x += size * 0.5; continue; }
-
-    const path = glyph.getPath(x, 0, size);
-    const svgPath = path.toSVG(2);
-
-    const threeShapes = svgPathToShapes(svgPath);
-    threeShapes.forEach(s => shapes.push({ shape: s, x: 0, y: 0 }));
-
-    const adv = (glyph.advanceWidth || glyph.xMax - glyph.xMin || font.unitsPerEm * 0.5) * scale;
-    x += adv;
-
-    if (i < text.length - 1) {
-      const kern = font.getKerningValue(glyph, font.charToGlyph(text[i + 1]));
-      x += kern * scale;
-    }
-  }
-
-  // bounding box of all glyphs
-  const ascender  = font.ascender  * scale;
-  const descender = font.descender * scale; // negative
-
-  return {
-    shapes,
-    totalWidth: x,
-    ascender,
-    descender,
-    height: ascender - descender,
-  };
+// ─── Shared: build TextGeometry and return it + measured dimensions ─────────
+function makeTextGeo(font, text, s, extraDepth = 0, bevel = true) {
+  const geo = new TextGeometry(text || 'A', {
+    font,
+    size:           s.fontSize,
+    depth:          s.letterHeight + extraDepth,
+    curveSegments:  10,
+    bevelEnabled:   bevel,
+    bevelThickness: bevel ? 0.5 : 0,
+    bevelSize:      bevel ? 0.35 : 0,
+    bevelSegments:  bevel ? 4 : 0,
+  });
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const w = bb.max.x - bb.min.x;
+  const h = bb.max.y - bb.min.y;
+  const cx = bb.min.x + w / 2;
+  const cy = bb.min.y + h / 2;
+  return { geo, textW: w, textH: h, cx, cy };
 }
 
-// SVG path string → THREE.Shape[]
-function svgPathToShapes(svgStr) {
-  // Extract d=... from the SVG snippet opentype produces
-  const match = svgStr.match(/d="([^"]+)"/);
-  if (!match) return [];
-
-  const loader = new SVGLoader();
-  const parsed = loader.parse(`<svg><path d="${match[1]}"/></svg>`);
-  const result = [];
-  for (const pathData of parsed.paths) {
-    const s = SVGLoader.createShapes(pathData);
-    result.push(...s);
-  }
-  return result;
-}
-
-// ─── Geometry builders ─────────────────────────────────────────────────────
-
-function buildRaised(font, text, s) {
-  const { shapes, totalWidth, ascender, height } = textToShapes(font, text, s.fontSize);
+// ─── Style: Raised ─────────────────────────────────────────────────────────
+function buildRaised(font, s) {
+  const { geo, textW, textH, cx, cy } = makeTextGeo(font, s.text, s);
   const pad = s.padding;
-
-  const baseW = totalWidth + pad * 2;
-  const baseH = height + pad * 2;
+  const baseW = textW + pad * 2;
+  const baseH = textH + pad * 2;
   const baseD = s.baseDepth;
 
-  const baseGeo = new THREE.BoxGeometry(baseW, baseH, baseD);
-  baseGeo.translate(0, 0, 0);
+  // Center text XY, rest on top face of base (z = baseD/2)
+  geo.translate(-cx, -cy, baseD / 2);
 
-  const extrudeSettings = {
-    depth: s.letterHeight,
-    bevelEnabled: true,
-    bevelThickness: 0.4,
-    bevelSize: 0.3,
-    bevelSegments: 3,
-  };
-
-  const letterGeos = [];
-  for (const { shape } of shapes) {
-    try {
-      const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-      letterGeos.push(geo);
-    } catch {}
-  }
-
-  // Merge letter geometries, then center on base
   const group = new THREE.Group();
 
-  const baseMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(s.baseColor),
-    roughness: 0.4, metalness: 0.2,
-  });
-  const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+  const baseMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(baseW, baseH, baseD),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseColor), roughness: 0.4, metalness: 0.2 })
+  );
   baseMesh.castShadow = baseMesh.receiveShadow = true;
   group.add(baseMesh);
 
-  if (letterGeos.length > 0) {
-    let merged;
-    try { merged = mergeGeometries(letterGeos, false); } catch { merged = letterGeos[0]; }
+  const letterMesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.letterColor), roughness: 0.25, metalness: 0.15 })
+  );
+  letterMesh.castShadow = true;
+  group.add(letterMesh);
 
-    // Center merged geometry
-    merged.computeBoundingBox();
-    const bb = merged.boundingBox;
-    const cx = (bb.min.x + bb.max.x) / 2;
-    const cy = (bb.min.y + bb.max.y) / 2;
-    // opentype gives Y-down, flip for Three.js (Y-up)
-    merged.translate(-cx, -cy, baseD / 2);
-    merged.scale(1, -1, 1);
+  return { group, baseW, baseH };
+}
 
-    const letterMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(s.letterColor),
-      roughness: 0.3, metalness: 0.15,
-    });
-    const letterMesh = new THREE.Mesh(merged, letterMat);
-    letterMesh.castShadow = true;
-    group.add(letterMesh);
-  }
+// ─── Style: Desk Sign ──────────────────────────────────────────────────────
+function buildDesk(font, s) {
+  const { group, baseW, baseH } = buildRaised(font, s);
 
+  const footH = s.baseDepth * 2;
+  const footD = s.baseDepth * 3;
+  const foot = new THREE.Mesh(
+    new THREE.BoxGeometry(baseW * 0.75, footH, footD),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseColor), roughness: 0.5, metalness: 0.2 })
+  );
+  foot.position.y = -baseH / 2 - footH / 2 + s.baseDepth * 0.3;
+  foot.castShadow = foot.receiveShadow = true;
+  group.add(foot);
+
+  group.rotation.x = -Math.PI / 11;
   return group;
 }
 
-function buildDesk(font, text, s) {
-  const { shapes, totalWidth, height } = textToShapes(font, text, s.fontSize);
+// ─── Style: Engraved ───────────────────────────────────────────────────────
+function buildEngraved(font, s) {
+  const engraveDepth = Math.min(s.letterHeight, s.baseDepth * 0.65);
+  const { geo, textW, textH, cx, cy } = makeTextGeo(font, s.text, { ...s, letterHeight: engraveDepth }, 0, false);
   const pad = s.padding;
-
-  const signW = totalWidth + pad * 2;
-  const signH = height + pad * 2;
-  const signD = s.baseDepth;
-
-  // Stand panel (the sign face) — same as raised but angled back via group rotation
-  const group = buildRaised(font, text, s);
-
-  // Add a base foot
-  const footGeo = new THREE.BoxGeometry(signW * 0.8, signD * 1.5, signD * 2.5);
-  const footMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(s.baseColor),
-    roughness: 0.5, metalness: 0.15,
-  });
-  const footMesh = new THREE.Mesh(footGeo, footMat);
-  footMesh.position.y = -(signH / 2) - (signD * 1.5) / 2 + signD * 0.4;
-  footMesh.castShadow = footMesh.receiveShadow = true;
-  group.add(footMesh);
-
-  // Tilt the whole thing back like a desk sign
-  group.rotation.x = -Math.PI / 12;
-
-  return group;
-}
-
-function buildEngraved(font, text, s) {
-  const { shapes, totalWidth, height } = textToShapes(font, text, s.fontSize);
-  const pad = s.padding;
-
-  const baseW = totalWidth + pad * 2;
-  const baseH = height + pad * 2;
+  const baseW = textW + pad * 2;
+  const baseH = textH + pad * 2;
   const baseD = s.baseDepth;
 
-  // For the engraved style without CSG: we render the letters as recessed
-  // by creating a slab and overlaying dark-coloured letter geometry that
-  // "sinks in" (negative Z extrusion into the face). The STL export will
-  // include the overlapping volumes — most slicers handle manifold union.
-  // True CSG subtraction will be added in a future iteration.
-
-  const baseGeo = new THREE.BoxGeometry(baseW, baseH, baseD);
-  const baseMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(s.baseColor),
-    roughness: 0.35, metalness: 0.25,
-  });
+  // Position text so it starts at the surface and sinks inward
+  geo.translate(-cx, -cy, baseD / 2 - engraveDepth);
 
   const group = new THREE.Group();
-  const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+
+  const baseMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(baseW, baseH, baseD),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseColor), roughness: 0.35, metalness: 0.25 })
+  );
   baseMesh.castShadow = baseMesh.receiveShadow = true;
   group.add(baseMesh);
 
-  // Letters extruded INTO the base (negative depth, rendered darker)
-  const engraveDepth = Math.min(s.letterHeight, baseD * 0.6);
-  const extrudeSettings = {
-    depth: engraveDepth,
-    bevelEnabled: false,
-  };
-
-  const letterGeos = [];
-  for (const { shape } of shapes) {
-    try {
-      const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-      letterGeos.push(geo);
-    } catch {}
-  }
-
-  if (letterGeos.length > 0) {
-    let merged;
-    try { merged = mergeGeometries(letterGeos, false); } catch { merged = letterGeos[0]; }
-
-    merged.computeBoundingBox();
-    const bb = merged.boundingBox;
-    const cx = (bb.min.x + bb.max.x) / 2;
-    const cy = (bb.min.y + bb.max.y) / 2;
-    // Sink into the surface: start at +baseD/2, go inward
-    merged.translate(-cx, -cy, baseD / 2 - engraveDepth);
-    merged.scale(1, -1, 1);
-
-    // Darker cavity colour
-    const c = new THREE.Color(s.baseColor);
-    c.multiplyScalar(0.45);
-    const cavityMat = new THREE.MeshStandardMaterial({
-      color: c,
-      roughness: 0.6, metalness: 0.1,
-    });
-    const cavityMesh = new THREE.Mesh(merged, cavityMat);
-    group.add(cavityMesh);
-  }
+  const cavityColor = new THREE.Color(s.baseColor).multiplyScalar(0.38);
+  const cavityMesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ color: cavityColor, roughness: 0.7, metalness: 0.05 })
+  );
+  group.add(cavityMesh);
 
   return group;
 }
 
 // ─── Rebuild scene ─────────────────────────────────────────────────────────
 async function rebuild() {
+  rebuildTimer = null;
   setStatus('Rendering…');
   document.getElementById('download-btn').disabled = true;
 
@@ -743,142 +598,110 @@ async function rebuild() {
   try {
     font = await loadFont(state.font);
   } catch (e) {
-    setStatus('Font load failed: ' + e.message);
+    setStatus('Font load failed — check console');
+    console.error(e);
     return;
   }
 
   let group;
   try {
-    if (state.style === 'raised')   group = buildRaised(font, state.text || 'A', state);
-    if (state.style === 'desk')     group = buildDesk(font, state.text || 'A', state);
-    if (state.style === 'engraved') group = buildEngraved(font, state.text || 'A', state);
+    if (state.style === 'raised')   ({ group } = buildRaised(font, state));
+    if (state.style === 'desk')     group = buildDesk(font, state);
+    if (state.style === 'engraved') group = buildEngraved(font, state);
   } catch (e) {
-    setStatus('Geometry error: ' + e.message);
+    setStatus('Geometry error — check console');
     console.error(e);
     return;
   }
 
-  if (currentGroup) scene.remove(currentGroup);
+  if (currentGroup) { scene.remove(currentGroup); }
   currentGroup = group;
   scene.add(group);
 
-  // Fit camera to object
-  const box = new THREE.Box3().setFromObject(group);
+  // Fit camera
+  const box  = new THREE.Box3().setFromObject(group);
   const size = box.getSize(new THREE.Vector3()).length();
-  const center = box.getCenter(new THREE.Vector3());
-  controls.target.copy(center);
-  camera.position.copy(center).add(new THREE.Vector3(0, size * 0.3, size * 1.4));
+  const ctr  = box.getCenter(new THREE.Vector3());
+  controls.target.copy(ctr);
+  camera.position.copy(ctr).add(new THREE.Vector3(0, size * 0.25, size * 1.5));
   controls.update();
 
   setStatus('Ready');
   document.getElementById('download-btn').disabled = false;
-  rebuildScheduled = false;
 }
 
 function scheduleRebuild() {
-  if (rebuildScheduled) return;
-  rebuildScheduled = true;
-  setTimeout(rebuild, 120);
+  if (rebuildTimer) clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(rebuild, 150);
 }
 
 // ─── STL Export ────────────────────────────────────────────────────────────
 document.getElementById('download-btn').addEventListener('click', () => {
   if (!currentGroup) return;
-
-  const exporter = new STLExporter();
   const geos = [];
-
   currentGroup.traverse(child => {
-    if (child.isMesh) {
-      const g = child.geometry.clone();
-      child.updateWorldMatrix(true, false);
-      g.applyMatrix4(child.matrixWorld);
-      geos.push(g);
-    }
+    if (!child.isMesh) return;
+    const g = child.geometry.clone();
+    child.updateWorldMatrix(true, false);
+    g.applyMatrix4(child.matrixWorld);
+    geos.push(g);
   });
-
-  let merged;
-  try { merged = mergeGeometries(geos, true); } catch { merged = geos[0]; }
-
-  const stlBinary = exporter.parse(new THREE.Mesh(merged), { binary: true });
-  const blob = new Blob([stlBinary], { type: 'application/octet-stream' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `nameplate-${state.text.replace(/\s+/g, '-').toLowerCase() || 'export'}.stl`;
+  const merged = mergeGeometries(geos, true);
+  const stl = new STLExporter().parse(new THREE.Mesh(merged), { binary: true });
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([stl], { type: 'application/octet-stream' })),
+    download: `nameplate-${(state.text || 'export').replace(/\s+/g, '-').toLowerCase()}.stl`,
+  });
   a.click();
 });
 
-// ─── UI helpers ────────────────────────────────────────────────────────────
-function setStatus(msg) {
-  document.getElementById('status-msg').textContent = msg;
-}
+// ─── UI wiring ─────────────────────────────────────────────────────────────
+function setStatus(msg) { document.getElementById('status-msg').textContent = msg; }
 
-function bindSlider(id, key, unit = 'mm') {
-  const el = document.getElementById(id);
+function bindSlider(id, key) {
+  const el  = document.getElementById(id);
   const val = document.getElementById('val-' + id);
+  val.textContent = el.value + 'mm';
   el.addEventListener('input', () => {
-    val.textContent = el.value + unit;
     state[key] = parseFloat(el.value);
+    val.textContent = el.value + 'mm';
     scheduleRebuild();
   });
-  val.textContent = el.value + unit;
 }
 
-// ─── Wire up controls ──────────────────────────────────────────────────────
+document.getElementById('nameInput').addEventListener('input', e => { state.text = e.target.value; scheduleRebuild(); });
+document.getElementById('fontSelect').addEventListener('change', e => { state.font = e.target.value; scheduleRebuild(); });
+document.getElementById('baseColor').addEventListener('input',   e => { state.baseColor   = e.target.value; scheduleRebuild(); });
+document.getElementById('letterColor').addEventListener('input', e => { state.letterColor = e.target.value; scheduleRebuild(); });
 
-document.getElementById('nameInput').addEventListener('input', e => {
-  state.text = e.target.value;
+document.querySelectorAll('.style-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  state.style = btn.dataset.style;
   scheduleRebuild();
-});
-
-document.getElementById('fontSelect').addEventListener('change', e => {
-  state.font = e.target.value;
-  scheduleRebuild();
-});
-
-document.querySelectorAll('.style-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    state.style = btn.dataset.style;
-    scheduleRebuild();
-  });
-});
+}));
 
 bindSlider('letterHeight', 'letterHeight');
 bindSlider('baseDepth',    'baseDepth');
 bindSlider('padding',      'padding');
 bindSlider('fontSize',     'fontSize');
 
-document.getElementById('baseColor').addEventListener('input', e => {
-  state.baseColor = e.target.value;
-  scheduleRebuild();
-});
-
-document.getElementById('letterColor').addEventListener('input', e => {
-  state.letterColor = e.target.value;
-  scheduleRebuild();
-});
-
-// ─── Emoji grid ────────────────────────────────────────────────────────────
+// ─── Emoji strip ───────────────────────────────────────────────────────────
 const emojiGrid = document.getElementById('emojiGrid');
 for (const em of EMOJI_LIST) {
   const btn = document.createElement('button');
   btn.className = 'emoji-btn';
   btn.textContent = em;
-  btn.title = 'Append ' + em;
+  btn.title = 'Insert ' + em;
   btn.addEventListener('click', () => {
-    const input = document.getElementById('nameInput');
-    if (input.value.length < 24) {
-      input.value += em;
-      state.text = input.value;
-      scheduleRebuild();
-    }
+    const inp = document.getElementById('nameInput');
+    if (inp.value.length < 24) { inp.value += em; state.text = inp.value; scheduleRebuild(); }
   });
   emojiGrid.appendChild(btn);
 }
 
-// ─── Initial build ─────────────────────────────────────────────────────────
+// ─── Boot ──────────────────────────────────────────────────────────────────
+setStatus('Loading font…');
 rebuild();
 </script>
 </body>
