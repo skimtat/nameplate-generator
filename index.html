@@ -572,13 +572,20 @@ function mat(color, roughness = 0.4, metalness = 0.2) {
 }
 
 // ─── Style builders ────────────────────────────────────────────────────────
+// Letters are sunk this far INTO the base so the two bodies have a real
+// volumetric overlap — every slicer treats that as a union automatically.
+const SINK = 1.5; // mm
+
 function buildRaised(font, s) {
-  const { geo, w, h, cx, cy } = makeTextGeo(font, s.text, s.fontSize, s.letterHeight, true);
+  const sink = Math.min(SINK, s.baseDepth * 0.35);
+  const { geo, w, h, cx, cy } = makeTextGeo(font, s.text, s.fontSize, s.letterHeight + sink, true);
   const baseW = w + s.padding * 2;
   const baseH = h + s.padding * 2;
   const baseD = s.baseDepth;
 
-  geo.translate(-cx, -cy, baseD / 2);  // center XY, sit on top face of base
+  // Start sink mm inside the base so letters penetrate — visible height
+  // above the surface is still letterHeight, the sink is hidden inside.
+  geo.translate(-cx, -cy, baseD / 2 - sink);
 
   const group = new THREE.Group();
 
@@ -634,7 +641,7 @@ function buildEngraved(font, s) {
 // ─── Style: Triangle Tent Stand ────────────────────────────────────────────
 // Isosceles triangular prism — stands free on desk, text on the front face.
 function buildTriangle(font, s) {
-  const { geo: textGeo, w: textW, h: textH, cx, cy } = makeTextGeo(font, s.text, s.fontSize, s.letterHeight, true);
+  const { geo: textGeo, w: textW, h: textH, cx, cy } = makeTextGeo(font, s.text, s.fontSize, s.letterHeight + SINK, true);
 
   const pad    = s.padding;
   const faceW  = textW + pad * 2;               // nameplate width (X)
@@ -643,10 +650,6 @@ function buildTriangle(font, s) {
   const halfW  = faceW / 2;
 
   // ── Triangular prism body ──────────────────────────────────────────────
-  // Cross-section (isosceles triangle in YZ plane):
-  //   front-bottom (Y=0,  Z=+halfD)
-  //   back-bottom  (Y=0,  Z=-halfD)
-  //   apex         (Y=faceH, Z=0)
   const verts = new Float32Array([
     -halfW, 0,     +halfD,  // 0 left-front-bottom
     -halfW, 0,     -halfD,  // 1 left-back-bottom
@@ -659,7 +662,7 @@ function buildTriangle(font, s) {
     0, 2, 1,        // left cap
     3, 4, 5,        // right cap
     0, 1, 4,  0, 4, 3,  // bottom
-    0, 3, 5,  0, 5, 2,  // front face (TEXT goes here)
+    0, 3, 5,  0, 5, 2,  // front face
     1, 2, 5,  1, 5, 4,  // back face
   ]);
   const prismGeo = new THREE.BufferGeometry();
@@ -668,23 +671,20 @@ function buildTriangle(font, s) {
   prismGeo.computeVertexNormals();
 
   const group   = new THREE.Group();
-  const baseMat = mat(s.baseColor, 0.4, 0.2);
-  const prism   = new THREE.Mesh(prismGeo, baseMat);
+  const prism   = new THREE.Mesh(prismGeo, mat(s.baseColor, 0.4, 0.2));
   prism.castShadow = prism.receiveShadow = true;
   group.add(prism);
 
-  // ── Place text on the front face ──────────────────────────────────────
-  // Front face normal direction (outward, in YZ): (0, halfD, faceH) / L
-  // We need to rotate text normal from +Z to this direction.
-  // rotateX(theta) maps (0,0,1) → (0, -sin θ, cos θ) = (0, halfD/L, faceH/L)
-  // → θ = atan2(-halfD, faceH)
-  const thetaX    = Math.atan2(-halfD, faceH);
-  const faceCtrY  = faceH  / 2;   // midpoint between bottom-front and apex (Y)
-  const faceCtrZ  = halfD  / 2;   // midpoint between bottom-front and apex (Z)
+  // ── Place text on the front face, sunk SINK mm into the prism ─────────
+  const thetaX   = Math.atan2(-halfD, faceH);
+  const faceCtrY = faceH / 2;
+  const faceCtrZ = halfD / 2;
 
-  textGeo.translate(-cx, -cy, 0);   // center XY at origin
-  textGeo.rotateX(thetaX);          // tilt to match face angle
-  textGeo.translate(0, faceCtrY, faceCtrZ);  // move to face center
+  // Translate SINK mm in the -Z (local) direction before rotation so the
+  // letter geometry starts inside the prism rather than at the surface.
+  textGeo.translate(-cx, -cy, -SINK);
+  textGeo.rotateX(thetaX);
+  textGeo.translate(0, faceCtrY, faceCtrZ);
 
   const letters = new THREE.Mesh(textGeo, mat(s.letterColor, 0.25, 0.15));
   letters.castShadow = true;
